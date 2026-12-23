@@ -12,9 +12,9 @@
 <script>
 const $=id=>document.getElementById(id);let books=[],token=null,fileId=null,clientId=localStorage.getItem('ao3rm_google_client_id')||'',extensionId=new URLSearchParams(location.search).get('extensionId')||'';
 const TOKEN_KEY='ao3rm_google_access_token',TOKEN_EXP_KEY='ao3rm_google_token_expires_at';
-function restoreGoogleToken(){try{const saved=sessionStorage.getItem(TOKEN_KEY),expires=Number(sessionStorage.getItem(TOKEN_EXP_KEY)||0);if(saved&&expires>Date.now()+60000){token=saved;$('sync').disabled=false;setStatus('Google 连接已恢复');return true}}catch(e){}clearGoogleToken();return false}
-function saveGoogleToken(value,expiresIn){try{sessionStorage.setItem(TOKEN_KEY,value);sessionStorage.setItem(TOKEN_EXP_KEY,String(Date.now()+(Number(expiresIn)||3600)*1000));localStorage.setItem('ao3rm_google_consent','1')}catch(e){}}
-function clearGoogleToken(){token=null;try{sessionStorage.removeItem(TOKEN_KEY);sessionStorage.removeItem(TOKEN_EXP_KEY)}catch(e){}if($('sync'))$('sync').disabled=true}
+function restoreGoogleToken(){try{const saved=localStorage.getItem(TOKEN_KEY),expires=Number(localStorage.getItem(TOKEN_EXP_KEY)||0);if(saved&&expires>Date.now()+60000){token=saved;$('sync').disabled=false;setStatus('Google 连接已恢复');return true}}catch(e){}clearGoogleToken();return false}
+function saveGoogleToken(value,expiresIn){try{localStorage.setItem(TOKEN_KEY,value);localStorage.setItem(TOKEN_EXP_KEY,String(Date.now()+(Number(expiresIn)||3600)*1000));localStorage.setItem('ao3rm_google_consent','1')}catch(e){}}
+function clearGoogleToken(){token=null;try{localStorage.removeItem(TOKEN_KEY);localStorage.removeItem(TOKEN_EXP_KEY)}catch(e){}if($('sync'))$('sync').disabled=true}
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function toast(s){$('toast').textContent=s;$('toast').classList.add('show');setTimeout(()=>$('toast').classList.remove('show'),2400)}
 function idOf(b){return String(b.workId||((b.workUrl||'').match(/\/works\/(\d+)/)||[])[1]||b.id||'')}
