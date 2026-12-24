@@ -29,20 +29,28 @@ async function getExtensionBooks(){
   return await new Promise(resolve=>{
     const requestId='ao3rm_'+Date.now()+'_'+Math.random().toString(16).slice(2);
     let finished=false;
-    const finish=value=>{
+    const finish=result=>{
       if(finished)return;
       finished=true;
       window.removeEventListener('message',onMessage);
       clearTimeout(timer);
-      resolve(Array.isArray(value)?value:[]);
+      resolve(result);
     };
     const onMessage=event=>{
       if(event.source!==window||event.origin!==location.origin)return;
       const data=event.data;
       if(data?.source!=='AO3RM_EXTENSION'||data.type!=='AO3RM_BOOKS_RESPONSE'||data.requestId!==requestId)return;
-      finish(data.success&&Array.isArray(data.books)?data.books:[]);
+      finish({
+        available:true,
+        success:data.success===true,
+        books:Array.isArray(data.books)?data.books:[]
+      });
     };
-    const timer=setTimeout(()=>finish([]),5000);
+    const timer=setTimeout(()=>finish({
+      available:false,
+      success:false,
+      books:[]
+    }),5000);
     window.addEventListener('message',onMessage);
     window.postMessage({
       source:'AO3RM_CLOUD_PAGE',
@@ -51,7 +59,42 @@ async function getExtensionBooks(){
     },location.origin);
   });
 }
-async function syncCloud(){if(!token){toast('请先连接 Google 账号');return}try{setStatus('正在同步…');const f=await driveList();fileId=f?.id||null;let remote=[];if(f){const d=await driveRead(f);remote=Array.isArray(d.books)?d.books:[]}const local=await getExtensionBooks();books=merge(remote,merge(books,local));await driveWrite(books);render();setStatus('● Google 云端同步完成');toast(`同步完成：${books.length} 篇作品`)}catch(e){if(String(e.message).includes('401')){clearGoogleToken();setStatus('Google 授权已过期，请重新连接')}else setStatus('同步失败');toast(e.message)}}
+async function syncCloud(){
+  if(!token){toast('请先连接 Google 账号');return}
+  try{
+    setStatus('正在同步…');
+    const f=await driveList();
+    fileId=f?.id||null;
+    let remote=[];
+    if(f){
+      const d=await driveRead(f);
+      remote=Array.isArray(d.books)?d.books:[];
+    }
+    const extension=await getExtensionBooks();
+    const local=extension.success?extension.books:[];
+    books=merge(remote,merge(books,local));
+    await driveWrite(books);
+    render();
+    if(extension.success){
+      setStatus('● Google 云端同步完成 · 已读取本机扩展');
+      toast(`同步完成：${books.length} 篇作品，已读取本机扩展记录`);
+    }else if(extension.available){
+      setStatus('● Google 云端同步完成 · 本机扩展读取失败');
+      toast('云端数据已同步，但本机扩展未能读取书架；请检查 Safari 扩展权限。');
+    }else{
+      setStatus('● Google 云端同步完成 · 未检测到本机扩展');
+      toast('云端数据已同步，但未检测到本机 Safari 扩展；Mac 本地记录尚未上传。');
+    }
+  }catch(e){
+    if(String(e.message).includes('401')){
+      clearGoogleToken();
+      setStatus('Google 授权已过期，请重新连接');
+    }else{
+      setStatus('同步失败');
+    }
+    toast(e.message);
+  }
+}
 function openForm(b){$('form').reset();$('modalTitle').textContent=b?'编辑作品':'添加作品';for(const k of ['title','workUrl','author','fandom','pairing','status','chapter','rating','chapterUrl','notes'])$(k).value=b?.[k]??(k==='status'?'待读':'');$('totalCh').value=b?.total||'';$('tags').value=(b?.tags||[]).join(', ');$('modal').classList.add('show');$('form').dataset.key=b?idOf(b):''}
 $('connect').onclick=googleConnect;$('sync').onclick=syncCloud;$('search').oninput=render;$('add').onclick=()=>openForm(null);$('close').onclick=$('cancel').onclick=()=>$('modal').classList.remove('show');$('import').onclick=()=>$('file').click();$('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;try{const d=JSON.parse(await f.text());books=merge(books,Array.isArray(d)?d:(d.books||[]));render();toast('备份已载入，请点击同步上传云端')}catch(e){toast('无法读取该 JSON 文件')}finally{$('file').value=''}};$('export').onclick=()=>{const a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify({version:21,books},null,2)],{type:'application/json'}));a.href=u;a.download='ao3-reader-manager-cloud-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
 $('form').onsubmit=e=>{e.preventDefault();const key=$('form').dataset.key;const old=books.find(b=>idOf(b)===key);const b={id:old?.id||'cloud_'+Date.now(),workId:old?.workId||idOf({workUrl:$('workUrl').value}),title:$('title').value,workUrl:$('workUrl').value,author:$('author').value,fandom:$('fandom').value,pairing:$('pairing').value,status:$('status').value,chapter:+$('chapter').value||0,total:+$('totalCh').value||0,rating:$('rating').value,tags:$('tags').value.split(/[,，]/).map(x=>x.trim()).filter(Boolean),chapterUrl:$('chapterUrl').value,notes:$('notes').value,updated:Date.now()};books=old?books.map(x=>idOf(x)===key?b:x):merge(books,[b]);render();$('modal').classList.remove('show');toast('已在本页保存，点击同步写入 Google Drive')};
