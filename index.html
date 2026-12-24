@@ -7,10 +7,11 @@
 <section class="hero"><div class="eyebrow">MY LIBRARY / 云端阅读空间</div><h1>故事，从上次停下的地方继续。</h1><p>浅蓝收藏秩序，浅粉记录温度。Mac 与 iPhone 共用同一份书架。</p></section>
 <section class="stats"><div class="stat"><div class="num" id="total">0</div><div class="muted">全部作品</div></div><div class="stat"><div class="num" id="reading">0</div><div class="muted">正在阅读</div></div><div class="stat"><div class="num" id="done">0</div><div class="muted">已完结 / 已读完</div></div></section>
 <div class="toolbar"><input id="search" placeholder="搜索作品、作者、CP、Fandom 或标签…"><button class="pink" id="add">＋ 添加作品</button><button id="export">导出备份</button><button id="import">导入备份</button><input type="file" id="file" accept="application/json,.json" hidden></div>
-<div class="layout"><main><div class="list" id="list"><div class="empty">连接 Google 账号后载入云端书架。<br>首次使用请先在「设置」中填写 Google OAuth Client ID。</div></div></main><aside><div class="panel"><h3>Google 云端同步</h3><p>阅读数据保存在 Google Drive 的应用专属数据空间（appDataFolder），不会出现在普通 Drive 文件列表中。使用同一个 Google 账号即可在不同设备读取。</p><p>首次连接后，若本机 Chrome 扩展已安装，可从扩展读取本地记录并合并到云端。</p></div><div class="panel" style="margin-top:12px"><h3>同步说明</h3><p>本页面是跨设备书架。Mac 上 AO3 扩展自动记录的章节，需要在 Mac 打开本页并同步后上传；iPhone 可直接登录本页查看和编辑。</p></div></aside></div></div>
+<div class="layout"><main><div class="list" id="list"><div class="empty">连接 Google 账号后载入云端书架。<br>首次使用请先在「设置」中填写 Google OAuth Client ID。</div></div></main><aside><div class="panel"><h3>Google 云端同步</h3><p>阅读数据保存在 Google Drive 的应用专属数据空间（appDataFolder），不会出现在普通 Drive 文件列表中。使用同一个 Google 账号即可在不同设备读取。</p><p>首次连接后，若本机 Safari 或 Chrome 扩展已安装，可从扩展读取本地记录并合并到云端。</p></div><div class="panel" style="margin-top:12px"><h3>同步说明</h3><p>本页面是跨设备书架。Mac 上 AO3 扩展自动记录的章节，在 Mac 打开本页并点击同步后上传；iPhone 可使用同一 Google 账号查看和编辑。</p></div></aside></div></div>
 <div class="modal" id="modal"><div class="dialog"><div class="row" style="justify-content:space-between;align-items:center"><h2 id="modalTitle">添加作品</h2><button id="close">✕</button></div><form id="form"><div class="grid"><div class="field full"><label>作品名称 *</label><input id="title" required></div><div class="field full"><label>AO3 作品链接 *</label><input id="workUrl" type="url" required></div><div class="field"><label>作者</label><input id="author"></div><div class="field"><label>Fandom</label><input id="fandom"></div><div class="field"><label>CP / 配对</label><input id="pairing"></div><div class="field"><label>状态</label><select id="status"><option>待读</option><option>正在阅读</option><option>已完结</option><option>弃文</option><option>暂缓</option></select></div><div class="field"><label>已读至章节</label><input id="chapter" type="number" min="0"></div><div class="field"><label>总章节数</label><input id="totalCh" type="number" min="0"></div><div class="field"><label>评分</label><select id="rating"><option value="">未评分</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div><div class="field"><label>自定义标签（逗号分隔）</label><input id="tags"></div><div class="field full"><label>下一章链接</label><input id="chapterUrl" type="url"></div><div class="field full"><label>个人笔记</label><textarea id="notes"></textarea></div></div><div class="row" style="justify-content:flex-end;margin-top:14px"><button type="button" id="cancel">取消</button><button class="primary" type="submit">保存</button></div></form></div></div><div class="toast" id="toast"></div>
 <script>
-const $=id=>document.getElementById(id);let books=[],token=null,fileId=null,clientId=localStorage.getItem('ao3rm_google_client_id')||'',extensionId='cljbojgipnkbmpmabaccdlkdcpniekch';
+const $=id=>document.getElementById(id);let books=[],token=null,fileId=null,clientId=localStorage.getItem('ao3rm_google_client_id')||'';
+const TOKEN_KEY='ao3rm_google_access_token',TOKEN_EXP_KEY='ao3rm_google_token_expires_at';
 function restoreGoogleToken(){try{const saved=localStorage.getItem(TOKEN_KEY),expires=Number(localStorage.getItem(TOKEN_EXP_KEY)||0);if(saved&&expires>Date.now()+60000){token=saved;$('sync').disabled=false;setStatus('Google 连接已恢复');return true}}catch(e){}clearGoogleToken();return false}
 function saveGoogleToken(value,expiresIn){try{localStorage.setItem(TOKEN_KEY,value);localStorage.setItem(TOKEN_EXP_KEY,String(Date.now()+(Number(expiresIn)||3600)*1000));localStorage.setItem('ao3rm_google_consent','1')}catch(e){}}
 function clearGoogleToken(){token=null;try{localStorage.removeItem(TOKEN_KEY);localStorage.removeItem(TOKEN_EXP_KEY)}catch(e){}if($('sync'))$('sync').disabled=true}
@@ -24,14 +25,39 @@ async function googleConnect(){if(!clientId){clientId=prompt('请输入 Google O
 async function driveList(){const r=await fetch('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&fields=files(id,name)',{headers:{Authorization:'Bearer '+token}});if(!r.ok)throw Error('读取 Google Drive 失败：'+r.status);const j=await r.json();return (j.files||[]).find(f=>f.name==='ao3-reader-manager-v21.json')||null}
 async function driveRead(f){const r=await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`,{headers:{Authorization:'Bearer '+token}});if(!r.ok)throw Error('下载云端记录失败');return await r.json()}
 async function driveWrite(data){const body=JSON.stringify({version:21,updated:Date.now(),books:data},null,2);if(fileId){const r=await fetch(`https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`,{method:'PATCH',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body});if(!r.ok)throw Error('更新云端文件失败：'+r.status)}else{const boundary='-------ao3rm'+Date.now();const meta={name:'ao3-reader-manager-v21.json',mimeType:'application/json',parents:['appDataFolder']};const payload=`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${boundary}--`;const r=await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'multipart/related; boundary='+boundary},body:payload});if(!r.ok)throw Error('创建云端文件失败：'+r.status);fileId=(await r.json()).id}}
-async function getExtensionBooks(){if(!extensionId||typeof chrome==='undefined'||!chrome.runtime?.sendMessage)return [];return await new Promise(resolve=>{try{chrome.runtime.sendMessage(extensionId,{type:'AO3RM_GET_BOOKS'},r=>{if(chrome.runtime.lastError)return resolve([]);resolve(Array.isArray(r?.books)?r.books:[])})}catch(e){resolve([])}})}
+async function getExtensionBooks(){
+  return await new Promise(resolve=>{
+    const requestId='ao3rm_'+Date.now()+'_'+Math.random().toString(16).slice(2);
+    let finished=false;
+    const finish=value=>{
+      if(finished)return;
+      finished=true;
+      window.removeEventListener('message',onMessage);
+      clearTimeout(timer);
+      resolve(Array.isArray(value)?value:[]);
+    };
+    const onMessage=event=>{
+      if(event.source!==window||event.origin!==location.origin)return;
+      const data=event.data;
+      if(data?.source!=='AO3RM_EXTENSION'||data.type!=='AO3RM_BOOKS_RESPONSE'||data.requestId!==requestId)return;
+      finish(data.success&&Array.isArray(data.books)?data.books:[]);
+    };
+    const timer=setTimeout(()=>finish([]),5000);
+    window.addEventListener('message',onMessage);
+    window.postMessage({
+      source:'AO3RM_CLOUD_PAGE',
+      type:'AO3RM_GET_BOOKS',
+      requestId
+    },location.origin);
+  });
+}
 async function syncCloud(){if(!token){toast('请先连接 Google 账号');return}try{setStatus('正在同步…');const f=await driveList();fileId=f?.id||null;let remote=[];if(f){const d=await driveRead(f);remote=Array.isArray(d.books)?d.books:[]}const local=await getExtensionBooks();books=merge(remote,merge(books,local));await driveWrite(books);render();setStatus('● Google 云端同步完成');toast(`同步完成：${books.length} 篇作品`)}catch(e){if(String(e.message).includes('401')){clearGoogleToken();setStatus('Google 授权已过期，请重新连接')}else setStatus('同步失败');toast(e.message)}}
 function openForm(b){$('form').reset();$('modalTitle').textContent=b?'编辑作品':'添加作品';for(const k of ['title','workUrl','author','fandom','pairing','status','chapter','rating','chapterUrl','notes'])$(k).value=b?.[k]??(k==='status'?'待读':'');$('totalCh').value=b?.total||'';$('tags').value=(b?.tags||[]).join(', ');$('modal').classList.add('show');$('form').dataset.key=b?idOf(b):''}
 $('connect').onclick=googleConnect;$('sync').onclick=syncCloud;$('search').oninput=render;$('add').onclick=()=>openForm(null);$('close').onclick=$('cancel').onclick=()=>$('modal').classList.remove('show');$('import').onclick=()=>$('file').click();$('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;try{const d=JSON.parse(await f.text());books=merge(books,Array.isArray(d)?d:(d.books||[]));render();toast('备份已载入，请点击同步上传云端')}catch(e){toast('无法读取该 JSON 文件')}finally{$('file').value=''}};$('export').onclick=()=>{const a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify({version:21,books},null,2)],{type:'application/json'}));a.href=u;a.download='ao3-reader-manager-cloud-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
 $('form').onsubmit=e=>{e.preventDefault();const key=$('form').dataset.key;const old=books.find(b=>idOf(b)===key);const b={id:old?.id||'cloud_'+Date.now(),workId:old?.workId||idOf({workUrl:$('workUrl').value}),title:$('title').value,workUrl:$('workUrl').value,author:$('author').value,fandom:$('fandom').value,pairing:$('pairing').value,status:$('status').value,chapter:+$('chapter').value||0,total:+$('totalCh').value||0,rating:$('rating').value,tags:$('tags').value.split(/[,，]/).map(x=>x.trim()).filter(Boolean),chapterUrl:$('chapterUrl').value,notes:$('notes').value,updated:Date.now()};books=old?books.map(x=>idOf(x)===key?b:x):merge(books,[b]);render();$('modal').classList.remove('show');toast('已在本页保存，点击同步写入 Google Drive')};
 $('list').addEventListener('click',e=>{const a=e.target.closest('[data-edit]');if(a){e.preventDefault();openForm(books.find(b=>idOf(b)===a.dataset.edit))}});
-// On desktop, request local extension records once the user opens this cloud page.
-setTimeout(async()=>{if(extensionId){const local=await getExtensionBooks();if(local.length){books=merge(books,local);render();toast('已读取 Mac Chrome 扩展本地记录；点击同步上传云端')}}},1200);
+// Safari / Chrome extension bridge: local records are fetched during every cloud sync.
+
 // Keep the short-lived Google access token for this browser tab session so a page refresh does not force sign-in again.
 if(restoreGoogleToken()){setStatus('Google 连接已恢复，正在同步…');setTimeout(syncCloud,350);}
 </script></body></html>
